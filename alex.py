@@ -3329,7 +3329,7 @@ class MyApp(ctk.CTk):
             change.set(1)
 
 
-a_version = 0.7
+a_version = 0.8
 default_host = "127.0.0.1"
 default_port = 5037
 # Abort-Helper for the live logcat capture
