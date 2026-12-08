@@ -2246,7 +2246,7 @@ class MyApp(ctk.CTk):
         legend = ctk.CTkFrame(content, fg_color="transparent", width=284, height=280)
         legend.grid(row=0, column=1, sticky="w")
         legend.grid_propagate(False)
-        colors = {"sdcard": "#80FD9C", "system": "#195727", "app folders": "#D4C65A"}
+        colors = {"sdcard": "#367f46", "system": "#195727", "app folders": "#D4C65A"}
         app_count = sum(len(paths) for label, paths in groups if label.startswith("app folders"))
         display_names = {"app folders": f"app folders ({app_count} {'app' if app_count == 1 else 'apps'})"}
         labels = {}
@@ -2271,6 +2271,10 @@ class MyApp(ctk.CTk):
                         message = f"Scanning app folders ({index}/{len(paths)})" if label.startswith("app folders") else f"Scanning {path}"
                         lines.put(("status", message))
                         scans.append(scope_preview.scan_folder(shell, path))
+                    if label.startswith("app folders"):
+                        for scan in scans:
+                            if scan["kb"] is None:
+                                scan["kb"] = 0
                     result = scope_preview.add_up(label, scans)
                     if label.startswith("app folders"):
                         # These paths name the same shared storage scanned as /sdcard/.
@@ -2306,7 +2310,8 @@ class MyApp(ctk.CTk):
                 if result["files"] is not None and result["refused"] is not None:
                     readable = max(0, result["files"] - result["refused"])
                     readable_text = f"\n{readable} readable files ({result['refused']} not readable)"
-                labels[name].configure(text=f"{display_names.get(name, name)}: {scope_preview.size_text(result['kb'])}{readable_text}")
+                size = "" if name == "app folders" and result["kb"] == 0 else f": {scope_preview.size_text(result['kb'])}"
+                labels[name].configure(text=f"{display_names.get(name, name)}{size}{readable_text}")
             # Keep the initial ring untouched until the entire scan is complete.
             if chart is not None and not complete:
                 return
