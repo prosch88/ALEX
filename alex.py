@@ -31,6 +31,7 @@ import alex.ufed_style as ufed_style
 import alex.devdump as devdump
 import alex.apk_inventory as apk_inventory
 import alex.wifi_adb as wifi_adb
+import alex.samsung_sdb as samsung_sdb
 import alex.exploits as exploits
 import alex.dirty_shell as dirty_shell
 import alex.shot_ut as shot_ut
@@ -182,6 +183,7 @@ class MyApp(ctk.CTk):
         self.dynamic_frame = ctk.CTkFrame(self.right_frame, corner_radius=0, bg_color="#212121")
         self.dynamic_frame.pack(fill="both", expand=True, padx=0, pady=0)
         self.current_menu = None
+        self.sdb_info = None
 
         # Show Main Menu
         ctk.CTkLabel(self.dynamic_frame, text="ALEX by Christian Peter", text_color="#3f3f3f", height=60, padx=40, font=self.stfont).pack(anchor="center")
@@ -243,20 +245,24 @@ class MyApp(ctk.CTk):
         for widget in self.dynamic_frame.winfo_children():
             widget.destroy()
         global device
-        get_client(check=True)
-        if device != None:
-            pass
-        else:
-            self.after(20)
-            self.show_noadbserver()
-            return()
+        if self.sdb_info is None:
+            get_client(check=True)
+            if device is None:
+                self.after(20)
+                self.show_noadbserver()
+                return
         # Show Main Menu
 
         self.menu_var.set("MainMenu")
         self.current_menu = "MainMenu"
         self.skip = ctk.CTkLabel(self.dynamic_frame, text=f"ALEX by Christian Peter  -  Output: {dir_top}", text_color="#3f3f3f", height=60, padx=40, font=self.stfont)
         self.skip.grid(row=0, column=0, columnspan=2, sticky="w")
-        if ut == True or aos == True:
+        if self.sdb_info is not None:
+            self.menu_buttons = [
+                ctk.CTkButton(self.dynamic_frame, text="Reporting Options", command=lambda: self.switch_menu("ReportMenu"), width=200, height=70, font=self.stfont),
+                ctk.CTkButton(self.dynamic_frame, text="Check devices", command=self.show_noadbserver, width=200, height=70, font=self.stfont),
+            ]
+        elif ut == True or aos == True:
             self.menu_buttons = [
                 ctk.CTkButton(self.dynamic_frame, text="Reporting Options", command=lambda: self.switch_menu("ReportMenu"), width=200, height=70, font=self.stfont),
                 ctk.CTkButton(self.dynamic_frame, text="Acquisition Options", command=lambda: self.switch_menu("AcqMenu"), width=200, height=70, font=self.stfont),
@@ -290,7 +296,11 @@ class MyApp(ctk.CTk):
             ctk.CTkButton(self.dynamic_frame, text="Advanced Options", command=lambda: self.switch_menu("AdvMenu"), width=200, height=70, font=self.stfont),
             ctk.CTkButton(self.dynamic_frame, text="Exploit Options", command=lambda: self.switch_menu("Exploits"), width=200, height=70, font=self.stfont),
             ]
-        self.menu_text = ["Save information about the device and installed apps.",
+        if self.sdb_info is not None:
+            self.menu_text = ["Save information about the Samsung Tizen device.",
+                              "Return to connected device detection."]
+        else:
+            self.menu_text = ["Save information about the device and installed apps.",
                           "Allows logical, advanced logical and filesystem\nextractions.",
                           "Collect the Bugreport, dumpsys and logcat logs",
                           "More specific options like screenshotting.",
@@ -336,6 +346,7 @@ class MyApp(ctk.CTk):
 
     # Function to check for adb-binary and device:
     def show_noadbserver(self):
+        self.sdb_info = None
         for widget in self.dynamic_frame.winfo_children():
             widget.destroy()
         ctk.CTkLabel(self.dynamic_frame, text="ALEX by Christian Peter", text_color="#3f3f3f", height=60, padx=40, font=self.stfont).pack(anchor="center")
@@ -350,6 +361,7 @@ class MyApp(ctk.CTk):
                         "\n" + '{:13}'.format("adb: ") + "\t" + get_adb_version() +
                         "\n" + '{:13}'.format("adbutils: ") + "\t" + version('adbutils') +
                         "\n" + '{:13}'.format("fastboot: ") + "\t" + fb_found +
+                        "\n" + '{:13}'.format("sdb: ") + "\t" + samsung_sdb.get_version() +
                         "\n\n" +
                         "   54 68 65 20 52 6f 61 64 20 67 6f \n" +
                         "   65 73 20 65 76 65 72 20 6f 6e 20 \n" +
@@ -372,10 +384,17 @@ class MyApp(ctk.CTk):
         self.text.pack(pady=50)
         self.text.update()
 
+        adb_choices = list_adb_devices()
+        try:
+            sdb_choices = samsung_sdb.list_devices()
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            sdb_choices = []
         if fixed_serial is None and selected_serial is None:
-            choices = list_adb_devices()
-            if len(choices) > 1:
-                self.show_device_choice(choices)
+            if len(adb_choices) + len(sdb_choices) > 1:
+                self.show_device_choice(adb_choices, sdb_choices)
+                return
+            if not adb_choices and sdb_choices:
+                self.choose_sdb_device(sdb_choices[0])
                 return
 
         try:
@@ -391,7 +410,7 @@ class MyApp(ctk.CTk):
             ctk.CTkButton(self.dynamic_frame, text="Check again", command=self.show_noadbserver).pack(pady=10)
             ctk.CTkButton(self.dynamic_frame, text="WiFi Pairing", command=self.show_wifi_pairing).pack(pady=10)
             ctk.CTkButton(self.dynamic_frame, text="Data Operations", fg_color="#2E2E2E", text_color="#DCE4EE", command=lambda: self.show_cwd(data=True)).pack(pady=10)
-            itext = device_info
+            itext = device_info or self.info_text.get("1.0", "end-1c")
             self.info_text.configure(state="normal")
             self.info_text.delete("0.0", "end")
             self.info_text.configure(text_color="#4d4d4d")
@@ -404,6 +423,7 @@ class MyApp(ctk.CTk):
                                 "Make sure ADB is installed (e.g. via Platform Tools)\nand available in PATH.")
                 self.text.pack(pady=50)
                 ctk.CTkButton(self.dynamic_frame, text="Check again", command=self.show_noadbserver).pack(pady=10)
+                ctk.CTkButton(self.dynamic_frame, text="WiFi Pairing", command=self.show_wifi_pairing).pack(pady=10)
                 ctk.CTkButton(self.dynamic_frame, text="Data Operations", fg_color="#2E2E2E", text_color="#DCE4EE", command=lambda: self.show_cwd(data=True)).pack(pady=10)
                 itext = device_info
                 self.info_text.configure(state="normal")
@@ -460,24 +480,71 @@ class MyApp(ctk.CTk):
                 pass
 
     #More than one device is attached: the examiner chooses the device to work with
-    def show_device_choice(self, choices):
+    def show_device_choice(self, choices, sdb_choices):
         for widget in self.dynamic_frame.winfo_children():
             widget.destroy()
         ctk.CTkLabel(self.dynamic_frame, text="ALEX by Christian Peter", text_color="#3f3f3f", height=60, padx=40, font=self.stfont).pack(anchor="center")
         self.text = ctk.CTkLabel(self.dynamic_frame, width=400, height=60, font=self.stfont, anchor="w", justify="left",
                                  text="More than one device is connected.\nChoose the device to work with:")
         self.text.pack(pady=(40, 15))
-        for entry in choices[:8]:
-            label = f"{entry.serial}   {entry.tags.get('model', '')}   ({entry.state})"
-            ctk.CTkButton(self.dynamic_frame, text=label, width=400, font=self.stfont, command=lambda serial=entry.serial: self.choose_device(serial)).pack(pady=4)
-        if len(choices) > 8:
-            ctk.CTkLabel(self.dynamic_frame, font=self.stfont, text=f"{len(choices) - 8} more device(s) are not shown. Start ALEX with --serial to use one of them.").pack(pady=(6, 0))
+        buttons = self.dynamic_frame
+        if len(choices) + len(sdb_choices) > 8:
+            buttons = ctk.CTkScrollableFrame(self.dynamic_frame, width=420, height=280)
+            buttons.pack()
+        for entry in choices:
+            label = f"{entry.serial}   {entry.tags.get('model', '')}   (ADB, {entry.state})"
+            ctk.CTkButton(buttons, text=label, width=400, font=self.stfont, command=lambda serial=entry.serial: self.choose_device(serial)).pack(pady=4)
+        for entry in sdb_choices:
+            label = f"{entry.serial}   {entry.model}   (SDB, {entry.state})"
+            ctk.CTkButton(buttons, text=label, width=400, font=self.stfont, command=lambda entry=entry: self.choose_sdb_device(entry)).pack(pady=4)
         ctk.CTkButton(self.dynamic_frame, text="Check again", command=self.show_noadbserver).pack(pady=20)
 
     def choose_device(self, serial):
         global selected_serial
         selected_serial = serial
         self.show_noadbserver()
+
+    def choose_sdb_device(self, entry):
+        global snr
+        if entry.state != "device":
+            self.show_sdb_authorization(entry.serial, entry)
+            return
+        self.text.configure(text="Device information is being retrieved. Please wait ...")
+        self.text.update_idletasks()
+        info, snr, fields = samsung_sdb.get_device_info(entry)
+        self.sdb_info = (entry, fields)
+        self.info_text.configure(state="normal", text_color="#abb3bd")
+        self.info_text.delete("0.0", "end")
+        self.info_text.insert("0.0", info)
+        self.info_text.configure(state="disabled")
+        self.show_cwd()
+
+    def show_sdb_authorization(self, serial, entry=None, error=None):
+        for widget in self.dynamic_frame.winfo_children():
+            widget.destroy()
+        ctk.CTkLabel(self.dynamic_frame, text="ALEX by Christian Peter", text_color="#3f3f3f", height=60, padx=40, font=self.stfont).pack(anchor="center")
+        status = "Device is not authorized!" if entry else "Samsung Tizen device is not connected."
+        details = error or 'Confirm the connection request on the device and check again.'
+        self.text = ctk.CTkLabel(self.dynamic_frame, text=f"{status}\n\n{details}", width=400, height=100, font=self.stfont, anchor="w", justify="left", wraplength=500)
+        self.text.pack(pady=50)
+        self.info_text.configure(state="normal", text_color="#abb3bd")
+        self.info_text.delete("0.0", "end")
+        self.info_text.insert("0.0", f"{status}\n\n{serial}")
+        self.info_text.configure(state="disabled")
+        ctk.CTkButton(self.dynamic_frame, text="Check again", command=lambda: self.check_sdb_device(serial)).pack(pady=10)
+        ctk.CTkButton(self.dynamic_frame, text="WiFi Pairing", command=self.show_wifi_pairing).pack(pady=10)
+        ctk.CTkButton(self.dynamic_frame, text="Back", command=self.show_noadbserver).pack(pady=10)
+
+    def check_sdb_device(self, serial, error=None):
+        try:
+            entry = samsung_sdb.find_device(serial)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            self.show_sdb_authorization(serial, error=str(exc))
+            return
+        if entry is not None and entry.state == "device":
+            self.choose_sdb_device(entry)
+        else:
+            self.show_sdb_authorization(serial, entry, error)
 
     #Show the Wifi-Pairing
     def show_wifi_pairing(self):
@@ -493,11 +560,20 @@ class MyApp(ctk.CTk):
         self.qrb.pack(pady=5)
         self.pinb = ctk.CTkButton(self.dynamic_frame, text="Pairing Code", font=self.stfont, command=lambda: self.choose.set("pin"))
         self.pinb.pack(pady=5)
-        self.backb = ctk.CTkButton(self.dynamic_frame, text="Back", font=self.stfont, fg_color="#8c2c27", text_color="#DCE4EE", command=self.show_noadbserver)
+        sdb_button = ctk.CTkButton(self.dynamic_frame, text="Samsung SDB", font=self.stfont, command=lambda: self.choose.set("sdb"))
+        sdb_button.pack(pady=5)
+        self.backb = ctk.CTkButton(self.dynamic_frame, text="Back", font=self.stfont, fg_color="#8c2c27", text_color="#DCE4EE", command=lambda: self.choose.set("Abort"))
         self.backb.pack(pady=5)
         self.wait_variable(self.choose)
+        if self.choose.get() == "sdb":
+            self.show_samsung_sdb()
+            return
+        if self.choose.get() == "Abort":
+            self.show_noadbserver()
+            return
         self.qrb.pack_forget()
         self.pinb.pack_forget()
+        sdb_button.pack_forget()
         self.backb.pack_forget()
         if self.choose.get() == "qr":
             self.text.configure(text="Please activate Wireless Debugging and scan the shown QR Code.", anchor="n", height=20)
@@ -553,6 +629,49 @@ class MyApp(ctk.CTk):
         self.wait_variable(self.change)
 
         self.after(500, self.show_noadbserver())
+
+
+    def show_samsung_sdb(self):
+        for widget in self.dynamic_frame.winfo_children():
+            widget.destroy()
+        ctk.CTkLabel(self.dynamic_frame, text="ALEX by Christian Peter", text_color="#3f3f3f", height=40, padx=40, font=self.stfont).pack(anchor="w")
+        ctk.CTkLabel(self.dynamic_frame, text="Samsung  Tizen SDB", height=60, width=585, font=("standard",24), justify="left").pack(pady=20)
+        prompt = "Please provide the IP-Address and Port (default 26101)\nof the Samsung Tizen device."
+        status = ctk.CTkLabel(self.dynamic_frame, text=prompt, width=585, height=20, font=self.stfont, wraplength=540)
+        status.pack(pady=25)
+        ipbox = ctk.CTkEntry(self.dynamic_frame, width=180, height=20, corner_radius=0, placeholder_text="IP Address")
+        portbox = ctk.CTkEntry(self.dynamic_frame, width=180, height=20, corner_radius=0, placeholder_text="Port")
+        ipbox.pack(pady=5)
+        portbox.insert(0, str(samsung_sdb.DEFAULT_PORT))
+        portbox.pack(pady=5)
+
+        def connect():
+            try:
+                address = ipaddress.ip_address(ipbox.get().strip())
+                port = int(portbox.get().strip())
+                if not 1 <= port <= 65535:
+                    raise ValueError
+            except ValueError:
+                status.configure(text="Provide a valid IP address and a port between 1 and 65535.")
+                return
+            status.configure(text="Waiting for connection. Confirm the request on the Samsung Tizen device.")
+            status.update_idletasks()
+            serial = samsung_sdb.connection_address(address, port)
+            error = None
+            try:
+                samsung_sdb.connect_device(serial)
+            except FileNotFoundError:
+                status.configure(text="SDB was not found. Make sure sdb is installed and available in PATH.")
+                return
+            except (OSError, RuntimeError) as exc:
+                error = str(exc)
+            except subprocess.TimeoutExpired:
+                pass
+            self.check_sdb_device(serial, error)
+
+        okbutton = ctk.CTkButton(self.dynamic_frame, text="OK", font=self.stfont, command=connect)
+        okbutton.pack(pady=20)
+        ctk.CTkButton(self.dynamic_frame, text="Back", font=self.stfont, fg_color="#8c2c27", text_color="#DCE4EE", command=self.show_wifi_pairing).pack(pady=5)
 
 
     # Select the working directory
@@ -816,12 +935,50 @@ class MyApp(ctk.CTk):
         self.after(100, lambda: ctk.CTkButton(self.dynamic_frame, text="OK", font=self.stfont, command=lambda: self.switch_menu("DataMenu")).pack(pady=40))
 
     def show_save_device_info(self):
-        save_info()
-        text = "Device info saved to: \ndevice_" + snr + ".txt"
+        filename = f"device_{snr}.txt"
+        if self.sdb_info is None:
+            save_info()
+            text = f"Device info saved to: \n{filename}"
+        else:
+            text = "Retrieving installed applications. Please wait ..."
         ctk.CTkLabel(self.dynamic_frame, text=f"ALEX by Christian Peter  -  Output: {dir_top}", text_color="#3f3f3f", height=60, padx=40, font=self.stfont).pack(anchor="w")
-        self.text = ctk.CTkLabel(self.dynamic_frame, width=420, height=200, font=self.stfont, text=text, anchor="w", justify="left")
+        self.text = ctk.CTkLabel(self.dynamic_frame, width=420, height=200, font=self.stfont, text=text, anchor="w", justify="left", wraplength=500)
         self.text.pack(pady=50)
-        ctk.CTkButton(self.dynamic_frame, text="OK", font=self.stfont, command=self.show_main_menu).pack(pady=10)
+        if self.sdb_info is None:
+            ctk.CTkButton(self.dynamic_frame, text="OK", font=self.stfont, command=self.show_main_menu).pack(pady=10)
+            return
+
+        status = self.text
+        sdb_info = self.sdb_info
+        report_path = pathlib.Path.cwd() / filename
+        result = queue.Queue()
+
+        def save_report():
+            try:
+                report = samsung_sdb.build_device_report(*sdb_info)
+                report_path.write_text(report, encoding="utf-8")
+            except Exception as error:
+                result.put(error)
+            else:
+                result.put(None)
+
+        def show_result():
+            if not status.winfo_exists():
+                return
+            try:
+                error = result.get_nowait()
+            except queue.Empty:
+                self.after(100, show_result)
+                return
+            if error is None:
+                log("Saved Device Info")
+                status.configure(text=f"Device info saved to: \n{filename}")
+            else:
+                status.configure(text=f"Could not save device info.\n{error}")
+            ctk.CTkButton(self.dynamic_frame, text="OK", font=self.stfont, command=self.show_main_menu).pack(pady=10)
+
+        threading.Thread(target=save_report, daemon=True).start()
+        self.after(100, show_result)
 
     #Report Menu
     def show_report_menu(self):
@@ -829,10 +986,13 @@ class MyApp(ctk.CTk):
         self.skip.grid(row=0, column=0, columnspan=2, sticky="w")
         self.menu_buttons = [
             ctk.CTkButton(self.dynamic_frame, text="Save device info", command=lambda: self.switch_menu("DevInfo"), width=200, height=70, font=self.stfont),
-            ctk.CTkButton(self.dynamic_frame, text="Create PDF Report", command=lambda: self.switch_menu("PDF"), width=200, height=70, font=self.stfont),
         ]
-        self.menu_text = ["Save informations about the device and\ninstalled apps. (as .txt)",
-                          "Create a printable PDF device report"]
+        if self.sdb_info is None:
+            self.menu_buttons.append(ctk.CTkButton(self.dynamic_frame, text="Create PDF Report", command=lambda: self.switch_menu("PDF"), width=200, height=70, font=self.stfont))
+            self.menu_text = ["Save informations about the device and\ninstalled apps. (as .txt)",
+                              "Create a printable PDF device report"]
+        else:
+            self.menu_text = ["Save information about the device and\ninstalled apps. (as .txt)"]
         self.menu_textbox = []
         for btn in self.menu_buttons:
             self.menu_textbox.append(ctk.CTkLabel(self.dynamic_frame, width=right_content, height=70, font=self.stfont, anchor="w", justify="left"))
@@ -3550,6 +3710,7 @@ def get_client(host=default_host, port=default_port, check=False):
                     "\n" + '{:13}'.format("adb: ") + "\t" + get_adb_version() +
                     "\n" + '{:13}'.format("adbutils: ") + "\t" + version('adbutils') +
                     "\n" + '{:13}'.format("fastboot: ") + "\t" + fb_found +
+                    "\n" + '{:13}'.format("sdb: ") + "\t" + samsung_sdb.get_version() +
                     "\n\n" +
                     "   54 68 65 20 52 6f 61 64 20 67 6f \n" +
                     "   65 73 20 65 76 65 72 20 6f 6e 20 \n" +
@@ -3987,6 +4148,8 @@ def get_client(host=default_host, port=default_port, check=False):
         "\n" + '{:13}'.format("Python: ") + "\t" + platform.python_version() +
         "\n" + '{:13}'.format("adb: ") + "\t" + get_adb_version() +
         "\n" + '{:13}'.format("adbutils: ") + "\t" + version('adbutils') +
+        "\n" + '{:13}'.format("fastboot: ") + "\t" + fb_found +
+        "\n" + '{:13}'.format("sdb: ") + "\t" + samsung_sdb.get_version() +
         "\n\n" +
         "   54 68 65 20 52 6f 61 64 20 67 6f \n" +
         "   65 73 20 65 76 65 72 20 6f 6e 20 \n" +
