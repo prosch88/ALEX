@@ -491,17 +491,26 @@ class MyApp(ctk.CTk):
         self.text = ctk.CTkLabel(self.dynamic_frame, width=400, height=60, font=self.stfont, anchor="w", justify="left",
                                  text="More than one device is connected.\nChoose the device to work with:")
         self.text.pack(pady=(40, 15))
-        buttons = self.dynamic_frame
         if len(choices) + len(sdb_choices) > 8:
-            buttons = ctk.CTkScrollableFrame(self.dynamic_frame, width=420, height=280)
-            buttons.pack()
-        for entry in choices:
-            label = f"{entry.serial}   {entry.tags.get('model', '')}   (ADB, {entry.state})"
-            ctk.CTkButton(buttons, text=label, width=400, font=self.stfont, command=lambda serial=entry.serial: self.choose_device(serial)).pack(pady=4)
-        for entry in sdb_choices:
-            label = f"{entry.serial}   {entry.model}   (SDB, {entry.state})"
-            ctk.CTkButton(buttons, text=label, width=400, font=self.stfont, command=lambda entry=entry: self.choose_sdb_device(entry)).pack(pady=4)
-        ctk.CTkButton(self.dynamic_frame, text="Check again", command=self.show_noadbserver).pack(pady=20)
+            device_frame = ctk.CTkScrollableFrame(self.dynamic_frame, width=450, height=280)
+        else:
+            device_frame = ctk.CTkFrame(self.dynamic_frame)
+        device_frame.pack()
+        device_frame.grid_columnconfigure(0, minsize=196)
+        device_frame.grid_columnconfigure(1, minsize=140, weight=1)
+        device_frame.grid_columnconfigure(2, minsize=114)
+
+        rows = [(entry, entry.tags.get("model", ""), "ADB") for entry in choices]
+        rows.extend((entry, entry.model, "SDB") for entry in sdb_choices)
+        for row, (entry, model, transport) in enumerate(rows):
+            if transport == "ADB":
+                select = lambda serial=entry.serial: self.choose_device(serial)
+            else:
+                select = lambda entry=entry: self.choose_sdb_device(entry)
+            ctk.CTkButton(device_frame, text=entry.serial, width=180, font=self.stfont, command=select).grid(row=row, column=0, padx=8, pady=4, sticky="ew")
+            ctk.CTkLabel(device_frame, text=model, width=0, font=self.stfont, anchor="w", justify="left", wraplength=124).grid(row=row, column=1, padx=20, sticky="ew")
+            ctk.CTkLabel(device_frame, text=f"{transport}, {entry.state}", width=0, font=self.stfont, anchor="w", justify="left", wraplength=98).grid(row=row, column=2, padx=8, sticky="ew")
+        ctk.CTkButton(self.dynamic_frame, text="Check again", fg_color="#2E2E2E", text_color="#DCE4EE", command=self.show_noadbserver).pack(pady=20)
 
     def choose_device(self, serial):
         global selected_serial
