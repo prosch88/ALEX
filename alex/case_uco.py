@@ -276,7 +276,7 @@ def backup_case_json(case_device, case_backup):
 
     backup_case.append(device)
     #Operating System Info
-    software_type = os_dict.get(d_type, "Android")
+    software_type = case_device.get("OperatingSystem") or os_dict.get(d_type, "Android")
     software_version = case_device.get("Software")
     software_full = f"{software_type} {software_version}"
     software_uuid = uuid.uuid5(uuid.NAMESPACE_DNS, software_full)

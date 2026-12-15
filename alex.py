@@ -184,6 +184,7 @@ class MyApp(ctk.CTk):
         self.dynamic_frame.pack(fill="both", expand=True, padx=0, pady=0)
         self.current_menu = None
         self.sdb_info = None
+        self.dlog_stop = None
 
         # Show Main Menu
         ctk.CTkLabel(self.dynamic_frame, text="ALEX by Christian Peter", text_color="#3f3f3f", height=60, padx=40, font=self.stfont).pack(anchor="center")
@@ -231,12 +232,16 @@ class MyApp(ctk.CTk):
 
 
     def on_close(self):
-        try:
-            others = [entry for entry in adb_call(adb.list, extended=True) if entry.serial != snr_id]
-            if not others:                                                                                              #other devices are attached: a second ALEX may be using the same adb server
-                adb_call(adb.server_kill)
-        except Exception as e:
-            print(e)
+        if self.dlog_stop is not None:
+            self.dlog_stop.set()
+            self.dlog_worker.join(timeout=2)
+        if adb is not None and self.sdb_info is None:
+            try:
+                others = [entry for entry in adb_call(adb.list, extended=True) if entry.serial != snr_id]
+                if not others:                                                                                          #other devices are attached: a second ALEX may be using the same adb server
+                    adb_call(adb.server_kill)
+            except Exception as e:
+                print(e)
         self.destroy()
         os._exit(0)
 
@@ -260,7 +265,9 @@ class MyApp(ctk.CTk):
         if self.sdb_info is not None:
             self.menu_buttons = [
                 ctk.CTkButton(self.dynamic_frame, text="Reporting Options", command=lambda: self.switch_menu("ReportMenu"), width=200, height=70, font=self.stfont),
-                ctk.CTkButton(self.dynamic_frame, text="Check devices", command=self.show_noadbserver, width=200, height=70, font=self.stfont),
+                ctk.CTkButton(self.dynamic_frame, text="Acquisition Options", command=lambda: self.switch_menu("AcqMenu"), width=200, height=70, font=self.stfont),
+                ctk.CTkButton(self.dynamic_frame, text="Logging Options", command=lambda: self.switch_menu("LogMenu"), width=200, height=70, font=self.stfont),
+                ctk.CTkButton(self.dynamic_frame, text="Advanced Options", command=lambda: self.switch_menu("AdvMenu"), width=200, height=70, font=self.stfont),
             ]
         elif ut == True or aos == True:
             self.menu_buttons = [
@@ -296,15 +303,12 @@ class MyApp(ctk.CTk):
             ctk.CTkButton(self.dynamic_frame, text="Advanced Options", command=lambda: self.switch_menu("AdvMenu"), width=200, height=70, font=self.stfont),
             ctk.CTkButton(self.dynamic_frame, text="Exploit Options", command=lambda: self.switch_menu("Exploits"), width=200, height=70, font=self.stfont),
             ]
-        if self.sdb_info is not None:
-            self.menu_text = ["Save information about the Samsung Tizen device.",
-                              "Return to connected device detection."]
-        else:
-            self.menu_text = ["Save information about the device and installed apps.",
+        self.menu_text = ["Save information about the device and\ninstalled apps.",
                           "Allows logical, advanced logical and filesystem\nextractions.",
-                          "Collect the Bugreport, dumpsys and logcat logs",
-                          "More specific options like screenshotting.",
-                          "Access to implemented exploit methods,"]
+                          "Collect and dump device logs." if self.sdb_info is not None else "Collect the Bugreport, dumpsys and logcat logs",
+                          "More specific options like screenshotting."]
+        if self.sdb_info is None:
+            self.menu_text.append("Access to implemented exploit methods,")
         self.menu_textbox = []
         for btn in self.menu_buttons:
             self.menu_textbox.append(ctk.CTkLabel(self.dynamic_frame, width=right_content, height=70, font=self.stfont, anchor="w", justify="left"))
@@ -344,13 +348,17 @@ class MyApp(ctk.CTk):
             print(f"Unknown menu: {menu_name}")
 
 
-    # Function to check for adb-binary and device:
-    def show_noadbserver(self):
-        self.sdb_info = None
+    def show_detection_status(self, text):
         for widget in self.dynamic_frame.winfo_children():
             widget.destroy()
         ctk.CTkLabel(self.dynamic_frame, text="ALEX by Christian Peter", text_color="#3f3f3f", height=60, padx=40, font=self.stfont).pack(anchor="center")
-        self.text = ctk.CTkLabel(self.dynamic_frame, width=400, height=220, font=self.stfont, anchor="w", justify="left")
+        self.text = ctk.CTkLabel(self.dynamic_frame, text=text, width=400, height=220, font=self.stfont, anchor="w", justify="left")
+        self.text.pack(pady=50)
+
+    # Function to check for adb-binary and device:
+    def show_noadbserver(self):
+        self.sdb_info = None
+        self.show_detection_status("Device information is being retrieved. Please wait ...")
         start_error = False
         global device
         global adb
@@ -380,8 +388,6 @@ class MyApp(ctk.CTk):
             self.info_text.configure(text_color="#4d4d4d")
             self.info_text.insert("0.0", itext)
             self.info_text.configure(state="disabled")
-        self.text.configure(text="Device information is being retrieved. Please wait ...")
-        self.text.pack(pady=50)
         self.text.update()
 
         adb_choices = list_adb_devices()
@@ -448,9 +454,7 @@ class MyApp(ctk.CTk):
                 self.text.configure(text="Device is not authorized!\n\n" +
                                 "Confirm the \"Always trust this Computer\" message\nand check again.")
                 self.text.pack(pady=50)
-                ctk.CTkButton(self.dynamic_frame, text="Check again", command=self.show_noadbserver).pack(pady=10)
-                ctk.CTkButton(self.dynamic_frame, text="WiFi Pairing", command=self.show_wifi_pairing).pack(pady=10)
-                ctk.CTkButton(self.dynamic_frame, text="Data Operations", fg_color="#2E2E2E", text_color="#DCE4EE", command=lambda: self.show_cwd(data=True)).pack(pady=10)
+                self.show_connection_buttons(self.show_noadbserver)
                 itext = device_info
                 self.info_text.configure(state="normal")
                 self.info_text.delete("0.0", "end")
@@ -506,12 +510,13 @@ class MyApp(ctk.CTk):
 
     def choose_sdb_device(self, entry):
         global snr
+        global b_mac
         if entry.state != "device":
             self.show_sdb_authorization(entry.serial, entry)
             return
-        self.text.configure(text="Device information is being retrieved. Please wait ...")
-        self.text.update_idletasks()
+        self.show_sdb_check_progress()
         info, snr, fields = samsung_sdb.get_device_info(entry)
+        b_mac = fields["BT-MAC"]
         self.sdb_info = (entry, fields)
         self.info_text.configure(state="normal", text_color="#abb3bd")
         self.info_text.delete("0.0", "end")
@@ -519,23 +524,29 @@ class MyApp(ctk.CTk):
         self.info_text.configure(state="disabled")
         self.show_cwd()
 
-    def show_sdb_authorization(self, serial, entry=None, error=None):
-        for widget in self.dynamic_frame.winfo_children():
-            widget.destroy()
-        ctk.CTkLabel(self.dynamic_frame, text="ALEX by Christian Peter", text_color="#3f3f3f", height=60, padx=40, font=self.stfont).pack(anchor="center")
-        status = "Device is not authorized!" if entry else "Samsung Tizen device is not connected."
-        details = error or 'Confirm the connection request on the device and check again.'
-        self.text = ctk.CTkLabel(self.dynamic_frame, text=f"{status}\n\n{details}", width=400, height=100, font=self.stfont, anchor="w", justify="left", wraplength=500)
-        self.text.pack(pady=50)
-        self.info_text.configure(state="normal", text_color="#abb3bd")
-        self.info_text.delete("0.0", "end")
-        self.info_text.insert("0.0", f"{status}\n\n{serial}")
-        self.info_text.configure(state="disabled")
-        ctk.CTkButton(self.dynamic_frame, text="Check again", command=lambda: self.check_sdb_device(serial)).pack(pady=10)
+    def show_connection_buttons(self, check_again):
+        ctk.CTkButton(self.dynamic_frame, text="Check again", command=check_again).pack(pady=10)
         ctk.CTkButton(self.dynamic_frame, text="WiFi Pairing", command=self.show_wifi_pairing).pack(pady=10)
-        ctk.CTkButton(self.dynamic_frame, text="Back", command=self.show_noadbserver).pack(pady=10)
+        ctk.CTkButton(self.dynamic_frame, text="Data Operations", fg_color="#2E2E2E", text_color="#DCE4EE", command=lambda: self.show_cwd(data=True)).pack(pady=10)
+
+    def show_sdb_authorization(self, serial, entry=None, error=None):
+        status = "Device is not authorized!" if entry else "No device found!"
+        details = error or "Confirm the connection request on the device\nand check again."
+        self.show_detection_status(f"{status}\n\n{details}")
+        self.text.configure(wraplength=400)
+        self.info_text.configure(state="normal", text_color="#abb3bd" if entry else "#4d4d4d")
+        self.info_text.delete("0.0", "end")
+        info = unauthorized_device_info("Address:", serial) if entry else f"No device detected!\n\n{'Address:':13}\t{serial}"
+        self.info_text.insert("0.0", info)
+        self.info_text.configure(state="disabled")
+        self.show_connection_buttons(lambda: self.check_sdb_device(serial))
+
+    def show_sdb_check_progress(self):
+        self.show_detection_status("Device information is being retrieved. Please wait ...")
+        self.text.update_idletasks()
 
     def check_sdb_device(self, serial, error=None):
+        self.show_sdb_check_progress()
         try:
             entry = samsung_sdb.find_device(serial)
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
@@ -585,46 +596,49 @@ class MyApp(ctk.CTk):
             self.pair_wifi = threading.Thread(target=lambda: wifi_adb.wifi_pair(self.change, self.imglabel))
             self.pair_wifi.start()
         elif self.choose.get() == "pin":
-            self.text.configure(text="Please provide the IP-Address, Port and Pairing-Code\nshown on the device Screen.", anchor="n", height=20)
+            self.text.configure(text="Enter the IP-Address, Port and Pairing-Code\nshown on the device Screen.", anchor="n", height=40)
             self.ipbox = ctk.CTkEntry(self.dynamic_frame, width=180, height=20, corner_radius=0, placeholder_text="IP Address")
             self.portbox = ctk.CTkEntry(self.dynamic_frame, width=180, height=20, corner_radius=0, placeholder_text="Port")
             self.pairbox = ctk.CTkEntry(self.dynamic_frame, width=180, height=20, corner_radius=0, placeholder_text="Pairing Code")
-            self.ipbox.pack(pady=5)
+            self.ipbox.pack(pady=(10,5))
             self.portbox.pack(pady=5)
             self.pairbox.pack(pady=5)
             self.okbutton = ctk.CTkButton(self.dynamic_frame, text="OK", font=self.stfont, command=lambda: self.choose.set("ok"))
-            self.okbutton.pack(pady=20)
-            self.backb = ctk.CTkButton(self.dynamic_frame, text="Back", font=self.stfont, fg_color="#8c2c27", text_color="#DCE4EE", command=self.show_noadbserver)
+            self.okbutton.pack(pady=(30,10))
+            self.backb = ctk.CTkButton(self.dynamic_frame, text="Back", font=self.stfont, fg_color="#8c2c27", text_color="#DCE4EE", command=lambda: self.choose.set("Abort"))
             self.backb.pack(pady=5)
-            self.wait_variable(self.choose)
+            while True:
+                self.wait_variable(self.choose)
+                if self.choose.get() == "Abort":
+                    self.show_noadbserver()
+                    return
+                p_ip = self.ipbox.get().strip()
+                p_port = self.portbox.get().strip()
+                p_pair = self.pairbox.get().strip()
+                try:
+                    ipaddress.ip_address(p_ip)
+                except ValueError:
+                    self.text.configure(text="Invalid input! Provide a valid IP address.")
+                    self.ipbox.focus_set()
+                    continue
+                if not re.fullmatch(r"[0-9]{1,5}", p_port) or not 1 <= int(p_port) <= 65535:
+                    self.text.configure(text="Invalid input! Provide a port between 1 and 65535.")
+                    self.portbox.focus_set()
+                    continue
+                if not re.fullmatch(r"[0-9]+", p_pair):
+                    self.text.configure(text="Invalid input! The pairing code must contain only digits.")
+                    self.pairbox.focus_set()
+                    continue
+                break
+
             self.okbutton.pack_forget()
-            p_ip = self.ipbox.get()
-            p_port = self.portbox.get()
-            p_pair = self.pairbox.get()
-            p_valid = False
             self.ipbox.pack_forget()
             self.portbox.pack_forget()
             self.pairbox.pack_forget()
-            try:
-                ipaddress.ip_address(p_ip)
-            except:
-                self.ipbox.pack_forget()
-                self.text.configure(text="Invalid input! Provide a valid IP address.")
-                self.backb = ctk.CTkButton(self.dynamic_frame, text="Back", font=self.stfont, fg_color="#8c2c27", text_color="#DCE4EE", command=self.show_noadbserver)
-                self.backb.pack(pady=30)
-            try:
-                p_port_check = int(p_port)
-                p_pair_check = int(p_pair)
-                p_valid = True
-            except:
-                self.text.configure(text="Invalid input! Port and Pairing-Code have to be Integers.")
-                self.backb = ctk.CTkButton(self.dynamic_frame, text="Back", font=self.stfont, fg_color="#8c2c27", text_color="#DCE4EE", command=self.show_noadbserver)
-                self.backb.pack(pady=30)
-            if p_valid:
-                self.backb.pack_forget()
-                self.text.configure(text="\n\n\nTrying to establish a connection with the device ...")
-                self.pair_wifi = threading.Thread(target=lambda: wifi_adb.wifi_pair(self.change, p_addr=p_ip, p_port = p_port, p_pass=p_pair))
-                self.pair_wifi.start()
+            self.backb.pack_forget()
+            self.text.configure(text="\n\n\nTrying to establish a connection with the device ...")
+            self.pair_wifi = threading.Thread(target=lambda: wifi_adb.wifi_pair(self.change, p_addr=p_ip, p_port = p_port, p_pass=p_pair))
+            self.pair_wifi.start()
 
         self.wait_variable(self.change)
 
@@ -636,12 +650,12 @@ class MyApp(ctk.CTk):
             widget.destroy()
         ctk.CTkLabel(self.dynamic_frame, text="ALEX by Christian Peter", text_color="#3f3f3f", height=40, padx=40, font=self.stfont).pack(anchor="w")
         ctk.CTkLabel(self.dynamic_frame, text="Samsung  Tizen SDB", height=60, width=585, font=("standard",24), justify="left").pack(pady=20)
-        prompt = "Please provide the IP-Address and Port (default 26101)\nof the Samsung Tizen device."
-        status = ctk.CTkLabel(self.dynamic_frame, text=prompt, width=585, height=20, font=self.stfont, wraplength=540)
+        prompt = "Enter the IP-Address and Port (default 26101)\nof the Samsung Tizen device."
+        status = ctk.CTkLabel(self.dynamic_frame, text=prompt, anchor="n", justify="left", width=585, height=40, font=self.stfont, wraplength=540)
         status.pack(pady=25)
         ipbox = ctk.CTkEntry(self.dynamic_frame, width=180, height=20, corner_radius=0, placeholder_text="IP Address")
         portbox = ctk.CTkEntry(self.dynamic_frame, width=180, height=20, corner_radius=0, placeholder_text="Port")
-        ipbox.pack(pady=5)
+        ipbox.pack(pady=(20,5))
         portbox.insert(0, str(samsung_sdb.DEFAULT_PORT))
         portbox.pack(pady=5)
 
@@ -670,7 +684,7 @@ class MyApp(ctk.CTk):
             self.check_sdb_device(serial, error)
 
         okbutton = ctk.CTkButton(self.dynamic_frame, text="OK", font=self.stfont, command=connect)
-        okbutton.pack(pady=20)
+        okbutton.pack(pady=(30,10))
         ctk.CTkButton(self.dynamic_frame, text="Back", font=self.stfont, fg_color="#8c2c27", text_color="#DCE4EE", command=self.show_wifi_pairing).pack(pady=5)
 
 
@@ -986,13 +1000,10 @@ class MyApp(ctk.CTk):
         self.skip.grid(row=0, column=0, columnspan=2, sticky="w")
         self.menu_buttons = [
             ctk.CTkButton(self.dynamic_frame, text="Save device info", command=lambda: self.switch_menu("DevInfo"), width=200, height=70, font=self.stfont),
+            ctk.CTkButton(self.dynamic_frame, text="Create PDF Report", command=lambda: self.switch_menu("PDF"), width=200, height=70, font=self.stfont),
         ]
-        if self.sdb_info is None:
-            self.menu_buttons.append(ctk.CTkButton(self.dynamic_frame, text="Create PDF Report", command=lambda: self.switch_menu("PDF"), width=200, height=70, font=self.stfont))
-            self.menu_text = ["Save informations about the device and\ninstalled apps. (as .txt)",
-                              "Create a printable PDF device report"]
-        else:
-            self.menu_text = ["Save information about the device and\ninstalled apps. (as .txt)"]
+        self.menu_text = ["Save information about the device and\ninstalled apps. (as .txt)",
+                          "Create a printable PDF device report"]
         self.menu_textbox = []
         for btn in self.menu_buttons:
             self.menu_textbox.append(ctk.CTkLabel(self.dynamic_frame, width=right_content, height=70, font=self.stfont, anchor="w", justify="left"))
@@ -1011,7 +1022,13 @@ class MyApp(ctk.CTk):
     def show_acquisition_menu(self):
         self.skip = ctk.CTkLabel(self.dynamic_frame, text=f"ALEX by Christian Peter  -  Output: {dir_top}", text_color="#3f3f3f", height=60, padx=40, font=self.stfont)
         self.skip.grid(row=0, column=0, columnspan=2, sticky="w")
-        if ut == True or aos == True:
+        if self.sdb_info is not None:
+            self.menu_buttons = [
+                ctk.CTkButton(self.dynamic_frame, text="Pull Home Folder", command=self.show_pull_data, width=200, height=70, font=self.stfont),
+                ctk.CTkButton(self.dynamic_frame, text="Partial Filesystem", command=lambda: self.show_pull_data(partial=True), width=200, height=70, font=self.stfont),
+            ]
+            self.menu_text = ["Pull the home directory", "Pull user-readable files from the device."]
+        elif ut == True or aos == True:
             self.menu_buttons = [
                 ctk.CTkButton(self.dynamic_frame, text="Pull \"Home\"", command=lambda: self.switch_menu("PullData"), width=200, height=70, font=self.stfont),
                 ctk.CTkButton(self.dynamic_frame, text="Physical Acquisition", command=lambda: self.switch_menu("Physical"), width=200, height=70, font=self.stfont),
@@ -1058,15 +1075,22 @@ class MyApp(ctk.CTk):
     def show_log_menu(self):
         self.skip = ctk.CTkLabel(self.dynamic_frame, text=f"ALEX by Christian Peter  -  Output: {dir_top}", text_color="#3f3f3f", height=60, padx=40, font=self.stfont)
         self.skip.grid(row=0, column=0, columnspan=2, sticky="w")
-        self.menu_buttons = [
-            ctk.CTkButton(self.dynamic_frame, text="Logcat (Dump)", command=lambda: self.switch_menu("LogDump"), width=200, height=50, font=self.stfont),
-            ctk.CTkButton(self.dynamic_frame, text="Logcat (Live)", command=lambda: self.switch_menu("LogLive"), width=200, height=50, font=self.stfont),
-            ctk.CTkButton(self.dynamic_frame, text="Dumpsys", command=lambda: self.switch_menu("Dumpsys"), width=200, height=50, font=self.stfont),
-            ctk.CTkButton(self.dynamic_frame, text="Bugreport", command=lambda: self.switch_menu("BugReport"), width=200, height=50, font=self.stfont),
-            ctk.CTkButton(self.dynamic_frame, text="App Ops", command=lambda: self.switch_menu("AppOps"), width=200, height=50, font=self.stfont),
-            ctk.CTkButton(self.dynamic_frame, text="Intrusion Logs", command=lambda: self.switch_menu("Intrusion"), width=200, height=50, font=self.stfont),
-        ]
-        self.menu_text = ["Dump the saved logcat entries.\nData usually goes back to the last reboot.",
+        if self.sdb_info is not None:
+            self.menu_buttons = [
+                ctk.CTkButton(self.dynamic_frame, text="DLOG (Dump)", command=lambda: self.show_dlog(), width=200, height=50, font=self.stfont),
+                ctk.CTkButton(self.dynamic_frame, text="DLOG (Live)", command=lambda: self.show_dlog(live=True), width=200, height=50, font=self.stfont),
+            ]
+            self.menu_text = ["Dump the saved DLOG entries.", "Capture the live DLOG entries."]
+        else:
+            self.menu_buttons = [
+                ctk.CTkButton(self.dynamic_frame, text="Logcat (Dump)", command=lambda: self.switch_menu("LogDump"), width=200, height=50, font=self.stfont),
+                ctk.CTkButton(self.dynamic_frame, text="Logcat (Live)", command=lambda: self.switch_menu("LogLive"), width=200, height=50, font=self.stfont),
+                ctk.CTkButton(self.dynamic_frame, text="Dumpsys", command=lambda: self.switch_menu("Dumpsys"), width=200, height=50, font=self.stfont),
+                ctk.CTkButton(self.dynamic_frame, text="Bugreport", command=lambda: self.switch_menu("BugReport"), width=200, height=50, font=self.stfont),
+                ctk.CTkButton(self.dynamic_frame, text="App Ops", command=lambda: self.switch_menu("AppOps"), width=200, height=50, font=self.stfont),
+                ctk.CTkButton(self.dynamic_frame, text="Intrusion Logs", command=lambda: self.switch_menu("Intrusion"), width=200, height=50, font=self.stfont),
+            ]
+            self.menu_text = ["Dump the saved logcat entries.\nData usually goes back to the last reboot.",
                           "Capture the live logcat entries.",
                           "Extract Dumpsys informations.",
                           "Collect the Bugreport (Dumpstate)",
@@ -1090,7 +1114,12 @@ class MyApp(ctk.CTk):
     def show_advanced_menu(self):
         self.skip = ctk.CTkLabel(self.dynamic_frame, text=f"ALEX by Christian Peter  -  Output: {dir_top}", text_color="#3f3f3f", height=60, padx=40, font=self.stfont)
         self.skip.grid(row=0, column=0, columnspan=2, sticky="w")
-        if ut == False and aos == False:
+        if self.sdb_info is not None:
+            self.menu_buttons = [
+                ctk.CTkButton(self.dynamic_frame, text="Take screenshots", command=lambda: self.switch_menu("ScreenDevice"), width=200, height=70, font=self.stfont),
+                ctk.CTkButton(self.dynamic_frame, text="Switch to\nFile Operations", fg_color="#2E2E2E", text_color="#DCE4EE", command=lambda: self.switch_menu("DataMenu"), width=200, height=70, font=self.stfont),
+            ]
+        elif ut == False and aos == False:
             self.menu_buttons = [
                 ctk.CTkButton(self.dynamic_frame, text="Take screenshots", command=lambda: self.switch_menu("ScreenDevice"), width=200, height=56, font=self.stfont),
                 ctk.CTkButton(self.dynamic_frame, text="Chat Capture", command=lambda: self.switch_menu("ShotLoop"), width=200, height=56, font=self.stfont),
@@ -1106,7 +1135,10 @@ class MyApp(ctk.CTk):
             ctk.CTkButton(self.dynamic_frame, text="Query Content\nProviders", command=lambda: self.switch_menu("Content"), width=200, height=70, font=self.stfont, state="disabled"),
             ctk.CTkButton(self.dynamic_frame, text="Switch to\nFile Operations", fg_color="#2E2E2E", text_color="#DCE4EE", command=lambda: self.switch_menu("DataMenu"), width=200, height=70, font=self.stfont),
             ]
-        if ut == False and aos == False:
+        if self.sdb_info is not None:
+            self.menu_text = ["Take screenshots from device screen.\nScreenshots will be saved under \"screenshots\"\nas PNG.",
+                              "Show options for operations with\nexisting backups."]
+        elif ut == False and aos == False:
             self.menu_text = ["Take screenshots from device screen.\nScreenshots will be saved under \"screenshots\"\nas PNG.",
                               "Loop through a chat taking screenshots.",
                               "Query Data from Content Providers\nas txt or json. (calls, sms, contacts, ...)",
@@ -1619,6 +1651,67 @@ class MyApp(ctk.CTk):
 
         ctk.CTkButton(self.dynamic_frame, text="Back", font=self.stfont, command=self.show_main_menu).grid(row=len(self.menu_buttons) + 1, column=1, padx=10, pady=10, sticky="e")
 
+    def show_dlog(self, live=False):
+        for widget in self.dynamic_frame.winfo_children():
+            widget.destroy()
+        entry = self.sdb_info[0]
+        filename = f"dlog_live_{snr}.txt" if live else f"dlog_{snr}.txt"
+        destination = pathlib.Path.cwd() / filename
+        ctk.CTkLabel(self.dynamic_frame, text=f"ALEX by Christian Peter  -  Output: {dir_top}", text_color="#3f3f3f", height=60, padx=40, font=self.stfont).pack(anchor="w")
+        title = "DLOG (Live)" if live else "DLOG (Dump)"
+        ctk.CTkLabel(self.dynamic_frame, text=title, height=60, width=585, font=("standard",24), justify="left").pack(pady=20)
+        prompt = 'Capturing the live DLOG entries.\nPress "Back" to stop.' if live else "Dumping the stored DLOG entries.\nThis may take a while."
+        self.text = ctk.CTkLabel(self.dynamic_frame, text=prompt, width=585, height=60, font=self.stfont, anchor="w", justify="left", wraplength=540)
+        self.text.pack(anchor="center", pady=25)
+        self.prog_text = ctk.CTkLabel(self.dynamic_frame, text="", width=585, height=20, font=self.stfont, anchor="w", justify="left")
+        self.prog_text.pack(pady=30 if live else 0)
+        stop = threading.Event()
+        updates = queue.Queue()
+        self.dlog_stop = stop
+        if live:
+            control = ctk.CTkButton(self.dynamic_frame, text="Back", font=self.stfont, fg_color="#8c2c27", text_color="#DCE4EE", command=stop.set)
+            control.pack()
+        else:
+            control = ctk.CTkProgressBar(self.dynamic_frame, width=585, height=30, corner_radius=0, mode="indeterminate", indeterminate_speed=0.5)
+            control.pack()
+            control.start()
+
+        def capture():
+            try:
+                samsung_sdb.save_dlog(entry, destination, live, stop, lambda count: updates.put(("entries", count)))
+            except Exception as error:
+                log(f"{title} failed: {error}")
+                updates.put(("done", str(error)))
+            else:
+                log(f"Saved {title}: {filename}")
+                updates.put(("done", None))
+
+        def show_updates():
+            while True:
+                try:
+                    kind, value = updates.get_nowait()
+                except queue.Empty:
+                    self.after(100, show_updates)
+                    return
+                if kind == "entries":
+                    self.prog_text.configure(text=f"{value} entries written.")
+                    continue
+                self.dlog_stop = None
+                if not live:
+                    control.stop()
+                control.pack_forget()
+                self.prog_text.pack_forget()
+                if value is None:
+                    self.text.configure(text=f"The DLOG entries were saved under:\n{filename}")
+                else:
+                    self.text.configure(text=f"{title} incomplete.\n{value}")
+                ctk.CTkButton(self.dynamic_frame, text="OK", font=self.stfont, command=lambda: self.switch_menu("LogMenu")).pack(pady=40)
+                return
+
+        self.dlog_worker = threading.Thread(target=capture)
+        self.dlog_worker.start()
+        self.after(100, show_updates)
+
     #Show the Logcat-Dump Menu
     def show_logcat_dump(self):
         ctk.CTkLabel(self.dynamic_frame, text=f"ALEX by Christian Peter  -  Output: {dir_top}", text_color="#3f3f3f", height=60, padx=40, font=self.stfont).pack(anchor="w")
@@ -1863,7 +1956,10 @@ class MyApp(ctk.CTk):
         self.after(100, lambda: ctk.CTkButton(self.dynamic_frame, text="OK", font=self.stfont, command=lambda: self.switch_menu("AcqMenu")).pack(pady=40))
 
     #Show the "Pull sdcard" screen
-    def show_pull_data(self):
+    def show_pull_data(self, partial=False):
+        if self.sdb_info is not None:
+            self.show_sdb_acquisition(partial)
+            return
         ctk.CTkLabel(self.dynamic_frame, text=f"ALEX by Christian Peter  -  Output: {dir_top}", text_color="#3f3f3f", height=60, padx=40, font=self.stfont).pack(anchor="w")
         ctk.CTkLabel(self.dynamic_frame, text="Extract internal Data", height=60, width=585, font=("standard",24), justify="left").pack(pady=20)
         self.text = ctk.CTkLabel(self.dynamic_frame, text="Preparing Data Extraction ...", width=585, height=60, font=self.stfont, anchor="w", justify="left")
@@ -1909,6 +2005,92 @@ class MyApp(ctk.CTk):
         self.progress.pack_forget()
         self.after(100, lambda: ctk.CTkButton(self.dynamic_frame, text="OK", font=self.stfont, command=lambda: self.switch_menu("AcqMenu")).pack(pady=40))
 
+
+    def show_sdb_acquisition(self, partial):
+        for widget in self.dynamic_frame.winfo_children():
+            widget.destroy()
+        title = "Partial Filesystem" if partial else "Pull Home Folder"
+        suffix = "partial_fs" if partial else "home"
+        identifier = snr
+        entry, fields = self.sdb_info
+        output = pathlib.Path.cwd()
+        name = f'{identifier}_{suffix}_{datetime.now().strftime("%Y_%m_%d_%H_%M_%S")}'
+        extension = ".tar" if partial else ".zip"
+        archive_path = output / f"{name}{extension}"
+        case_path = output / f"{name}.case.json"
+        ctk.CTkLabel(self.dynamic_frame, text=f"ALEX by Christian Peter  -  Output: {dir_top}", text_color="#3f3f3f", height=60, padx=40, font=self.stfont).pack(anchor="w")
+        ctk.CTkLabel(self.dynamic_frame, text=title, height=60, width=585, font=("standard",24)).pack(pady=20)
+        status = ctk.CTkLabel(self.dynamic_frame, text="Preparing Data Extraction ...", width=585, height=60, font=self.stfont, anchor="w", justify="left", wraplength=540)
+        status.pack(pady=25)
+        prog_text = ctk.CTkLabel(self.dynamic_frame, text="0.0 MiB received" if partial else "", width=585, height=20, font=self.stfont, anchor="w", justify="left")
+        prog_text.pack()
+        progress = ctk.CTkProgressBar(self.dynamic_frame, width=585, height=30, corner_radius=0, mode="indeterminate")
+        progress.pack()
+        progress.start()
+        updates = queue.Queue()
+
+        def acquire():
+            begin = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            try:
+                if archive_path.exists() or case_path.exists():
+                    raise FileExistsError("An acquisition with this name already exists.")
+                with tempfile.TemporaryDirectory(dir=output) as temp_dir:
+                    work = pathlib.Path(temp_dir)
+                    staged_archive = work / archive_path.name
+                    staged_case = work / case_path.name
+                    def report_status(message):
+                        updates.put(("progress", message))
+
+                    if partial:
+                        issue = samsung_sdb.acquire_filesystem_tar(
+                            entry, staged_archive, report_status, log,
+                            on_received=lambda size: updates.put(("received", size)),
+                        )
+                    else:
+                        issue = samsung_sdb.acquire_zip(entry, staged_archive, report_status, log)
+                    updates.put(("progress", f"Calculating {extension[1:].upper()} SHA-256 ..."))
+                    with staged_archive.open("rb") as archive:
+                        digest = sha256_file(archive)
+                    end = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    limited = f" {issue}" if issue else ""
+                    backup = create_case_backup(staged_archive, extension, f"ALEX SDB {title}.{limited}",
+                                                "Logical", title, digest, begin, end)
+                    backup["Files"][0]["FileName"] = archive_path.name
+                    call_case_json(samsung_sdb.case_device_info(entry, fields, identifier), backup, staged_case)
+                    staged_archive.replace(archive_path)
+                    try:
+                        staged_case.replace(case_path)
+                    except OSError:
+                        archive_path.unlink()
+                        raise
+                log(f"Created Backup: {archive_path} SHA256={digest}")
+            except Exception as error:
+                log(f"SDB {title} failed: {error}")
+            finally:
+                updates.put(("done", "Data extraction complete."))
+
+        def show_updates():
+            if not status.winfo_exists():
+                return
+            while True:
+                try:
+                    kind, message = updates.get_nowait()
+                except queue.Empty:
+                    self.after(100, show_updates)
+                    return
+                if kind == "received":
+                    prog_text.configure(text=f"{message / (1024 * 1024):.1f} MiB received")
+                    continue
+                status.configure(text=message)
+                if kind == "done":
+                    prog_text.pack_forget()
+                    progress.stop()
+                    progress.pack_forget()
+                    ctk.CTkButton(self.dynamic_frame, text="OK", font=self.stfont, command=lambda: self.switch_menu("AcqMenu")).pack(pady=40)
+                    return
+
+        threading.Thread(target=acquire).start()
+        self.after(100, show_updates)
 
     #Show the ADB Backup screen
     def show_adb_bu(self):
@@ -2810,9 +2992,9 @@ class MyApp(ctk.CTk):
     def screen_device(self):
         ctk.CTkLabel(self.dynamic_frame, text=f"ALEX by Christian Peter  -  Output: {dir_top}", text_color="#3f3f3f", height=60, padx=40, font=self.stfont).pack(anchor="w")
         ctk.CTkLabel(self.dynamic_frame, text="Take Screenshots", height=30, width=585, font=("standard",24), justify="left").pack(pady=10)
-        self.shotframe = ctk.CTkFrame(self.dynamic_frame, width=400, corner_radius=0, fg_color="transparent")
-        self.textframe = ctk.CTkFrame(self.dynamic_frame, width=200, corner_radius=0, fg_color="transparent")
-        self.shotframe.pack(side="left", pady=20, padx=30, fill="y", expand=True)
+        self.shotframe = ctk.CTkFrame(self.dynamic_frame, width=380, corner_radius=0, fg_color="transparent")
+        self.textframe = ctk.CTkFrame(self.dynamic_frame, width=220, corner_radius=0, fg_color="transparent")
+        self.shotframe.pack(side="left", pady=20, padx=(30,0), fill="both", expand=True)
         self.textframe.pack(side="left", pady=20, fill="both", expand=True)
         self.placeholder_image = ctk.CTkImage(dark_image=Image.open(os.path.join(os.path.dirname(__file__), "assets" , "screen_alex.png")), size=(240, 426))
         self.imglabel = ctk.CTkLabel(self.shotframe, image=self.placeholder_image, text=" ", width=240, height=426, font=self.stfont, anchor="w", justify="left")
@@ -2823,10 +3005,30 @@ class MyApp(ctk.CTk):
         self.shotbutton.pack(pady=20, ipadx=0, anchor="w")
         self.abortbutton = ctk.CTkButton(self.textframe, text="Back", font=self.stfont, command=lambda: self.switch_menu("AdvMenu"))
         self.abortbutton.pack(pady=5, ipadx=0, anchor="w")
-        self.namefield = ctk.CTkLabel(self.textframe, text=" ", width=300, height=100, font=self.stfont, anchor="w", justify="left")
+        family, _, style = self.stfont.create_scaled_tuple(1)
+        status_font = (family, self.stfont.cget("size") - 1, *style.split())
+        self.namefield = ctk.CTkLabel(self.textframe, text=" ", width=300, height=100, font=status_font, anchor="w", justify="left")
         self.namefield.pack(anchor="w", pady=10)
 
     def shotthread(self, imglabel, namefield):
+        if self.sdb_info is not None:
+            self.shotbutton.configure(state="disabled")
+            self.abortbutton.configure(state="disabled")
+            namefield.configure(text="Taking screenshot. Please wait ...")
+
+            def sdb_shot():
+                try:
+                    self.shot(imglabel, namefield)
+                except Exception as error:
+                    log(f"Screenshot failed: {error}")
+                    namefield.configure(text=f"Screenshot failed:\n{error}")
+                finally:
+                    self.shotbutton.configure(state="normal")
+                    self.abortbutton.configure(state="normal")
+
+            self.doshot = threading.Thread(target=sdb_shot)
+            self.doshot.start()
+            return
         self.doshot = threading.Thread(target=lambda: self.shot(self.imglabel, self.namefield))
         self.doshot.start()
 
@@ -2839,7 +3041,16 @@ class MyApp(ctk.CTk):
         case_name = name + ".case.json"
         filepath = os.path.join("screenshots", filename)
         case_path = os.path.join("screenshots", case_name)
-        if ut == True:
+        shot_device = None
+        cleanup_warning = None
+        if self.sdb_info is not None:
+            entry, fields = self.sdb_info
+            cleanup_warning = samsung_sdb.take_screenshot(entry, filepath)
+            shotfail = True
+            with Image.open(filepath) as image:
+                shot = image.copy()
+            shot_device = samsung_sdb.case_device_info(entry, fields, snr)
+        elif ut == True:
             #shot = ut_app_shot()
             try: shot = shot_ut.shot()
             except: shot = shot_ut.shot_alt()
@@ -2889,10 +3100,14 @@ class MyApp(ctk.CTk):
         if shotfail == False:
             with open(filepath, "wb") as file:
                 file.write(png)
-        screenshot_case_json(filepath, hash_sha256, case_path, case_begin)
+        screenshot_case_json(filepath, hash_sha256, case_path, case_begin, shot_device=shot_device)
         log(f"Created screenshot {filename} with hash {hash_sha256}")
-        namefield.configure(text=f"Screenshot saved as:\n{filename}\nCase JSON saved as:\n{case_name}")
         self.pdf_report(pdf_type="screenshot", shot=filename, sha256=hash_sha256, shot_png=filepath, w=wsize, h=hsize)
+        status = f"Screenshot saved as:\n{filename}\nCase JSON saved as:\n{case_name}"
+        if cleanup_warning:
+            log(cleanup_warning)
+            status += f"\n{cleanup_warning}"
+        namefield.configure(text=status)
 
     def chat_shotloop(self):
         try: os.mkdir("screenshots")
@@ -3161,15 +3376,32 @@ class MyApp(ctk.CTk):
         case_name = self.namebox.get()
         evidence_number = self.evidbox.get()
         examiner = self.exambox.get()
-        start_pdf = threading.Thread(target=lambda: self.pdf_report(case_number, case_name, evidence_number, examiner, change=self.change))
+        pdf_error = None
+
+        def create_pdf():
+            nonlocal pdf_error
+            try:
+                self.pdf_report(case_number, case_name, evidence_number, examiner, change=self.change)
+            except Exception as error:
+                pdf_error = error
+                self.change.set(1)
+
+        start_pdf = threading.Thread(target=create_pdf)
         start_pdf.start()
         self.wait_variable(self.change)
-        self.text.configure(text="PDF creation complete!", height=60)
+        if pdf_error is None:
+            self.text.configure(text="PDF creation complete!", height=60)
+        else:
+            log(f"PDF creation failed: {pdf_error}")
+            self.text.configure(text="Could not create the PDF report. See the log.", height=60)
         self.after(100, lambda: ctk.CTkButton(self.dynamic_frame, text="OK", font=self.stfont, command=lambda: self.switch_menu("ReportMenu")).pack(pady=40))
 
     #PDF Device Report with pdfme
     def pdf_report(self, case_number="", case_name="", evidence_number="", examiner="", pdf_type="default", shot="none", sha256="none", shot_png="none", app_name=None, chat_name=None, w=None, h=None, change=None,):
         u_grey = [0.970, 0.970, 0.970]
+        tizen = self.sdb_info
+        app_widths = [3.6, 4.1, 1.5] if tizen else [3.9, 2.8, 2.5]
+        app_headers = ("Name", "PKG ID", "Version") if tizen else ("App", "Version", "Source")
         if change != None:
             self.text.configure(text="Creating PDF-Report. Please wait.")
             self.prog_text = ctk.CTkLabel(self.dynamic_frame, text="0%", width=585, height=20, font=self.stfont, anchor="w", justify="left")
@@ -3185,7 +3417,15 @@ class MyApp(ctk.CTk):
             acc_pattern = re.compile(
                 r'Account\s*\{\s*name=([^,}]+)\s*,\s*type=([^}]+)\s*\}'
             )
-            if ut == False:
+            packages_unavailable = False
+            if tizen:
+                try:
+                    apps_info = [package[:3] for package in samsung_sdb.list_packages(tizen[0])]
+                except (OSError, RuntimeError, subprocess.TimeoutExpired):
+                    packages_unavailable = True
+                self.prog_text.configure(text="100%")
+                self.progress.set(1)
+            elif ut == False:
                 for line in adb_call(device.shell, "dumpsys account").splitlines():
                     m = acc_pattern.search(line)
                     if m:
@@ -3244,7 +3484,7 @@ class MyApp(ctk.CTk):
                 row_bg = u_grey if (i % 2) != 0 else "white"
                 mini_table = {
                     "keepTogether": True,
-                    "widths": [3.9, 2.8, 2.5],
+                    "widths": app_widths,
                     "style": {
                         "s": 9,
                         "border_color": "lightgrey",
@@ -3259,6 +3499,10 @@ class MyApp(ctk.CTk):
                     ]
                 }
                 apps_content.append(mini_table)
+            if packages_unavailable:
+                apps_content.append({".": "Application list unavailable", "style": {"s": 9}})
+            elif tizen and not apps_info:
+                apps_content.append({".": "None", "style": {"s": 9}})
 
 
         #background_color = tuple(int(c * 255) for c in u_grey)
@@ -3270,7 +3514,8 @@ class MyApp(ctk.CTk):
         text_width = 2400
         image = Image.new("RGB", (int(text_width), font_size+8), 'white')
         draw = ImageDraw.Draw(image)
-        draw.text((0,-16),text=d_name, font=font, fill="black")
+        report_name = (tizen[1].get("Name") or "-") if tizen else d_name
+        draw.text((0,-16),text=report_name, font=font, fill="black")
         image_stream = BytesIO()
         image.save(image_stream, format="JPEG", quality=95)
         image_stream.seek(0)
@@ -3288,12 +3533,16 @@ class MyApp(ctk.CTk):
             temp_image_name = temp_file.name
 
         dev_name_cell = (
-            {".": [{".": d_name}]}
-            if d_name.isascii() and d_name.isprintable()
+            {".": [{".": report_name}]}
+            if report_name.isascii() and report_name.isprintable()
             else {"image": temp_image_name}
             )
 
-        if ut == True:
+        if tizen:
+            fields = tizen[1]
+            image_name = "tizen_watch.jpg" if (fields.get("Class") or "").casefold() == "wearable" else "tizen_generic.jpg"
+            d_image = os.path.join(os.path.dirname(__file__), "assets", "report", image_name)
+        elif ut == True:
             d_image = os.path.join(os.path.dirname(__file__), "assets" , "report", "ut_generic.jpg")
         elif aos == True:
             d_image = os.path.join(os.path.dirname(__file__), "assets" , "report", "asteroidos.jpg")
@@ -3313,6 +3562,7 @@ class MyApp(ctk.CTk):
             d_image = os.path.join(os.path.dirname(__file__), "assets" , "report", "generic.jpg")
 
         if pdf_type == "screenshot":
+            report_model = (tizen[1].get("Model") or tizen[0].model) if tizen else full_name
             document = {
                 "style": {"margin_bottom": 15, "text_align": "j", "page_size": "a4", "margin": [52, 70]},
                 "formats": {
@@ -3345,7 +3595,7 @@ class MyApp(ctk.CTk):
                                 "style": {"s": 10, "border_color": "lightgrey"},
                                 "table": [
                                     [{".": [{".b": "Dev-Name:"}]}, {"colspan": 3, **dev_name_cell}, None, None],
-                                    [{"style": {"border_color": "white", "cell_fill": u_grey}, ".": [{".b": "Model-Nr:"}]}, {"colspan": 3, "style": {"cell_fill": u_grey}, ".": [{".": full_name}]}, None, None],
+                                    [{"style": {"border_color": "white", "cell_fill": u_grey}, ".": [{".b": "Model-Nr:"}]}, {"colspan": 3, "style": {"cell_fill": u_grey}, ".": [{".": report_model}]}, None, None],
                                     [{".": [{".b": "SerialNr:"}]}, {"colspan": 3, ".": [{".": snr}]}, None, None],
                                 ]
                             },
@@ -3380,6 +3630,46 @@ class MyApp(ctk.CTk):
             ]
         }
         else:
+            if tizen:
+                device_rows = [[{".": [{".b": "Dev-Name:"}]}, {"colspan": 3, **dev_name_cell}, None, None]]
+                pairs = [
+                    ("Model-Nr", "Model", "Class", "Class"),
+                    ("Product", "Product", "IMEI", "IMEI"),
+                    ("SoC", "SoC", "WiFi MAC", "Wifi MAC"),
+                    ("Software", "Software", "BT MAC", "BT-MAC"),
+                    ("Build Nr", "Build-Nr", "Data", "Data"),
+                    ("Language", "Language", "Free Space", "Free"),
+                    ("Serial Nr", "Serialnr", "Used", "Used"),
+                ]
+                for i, (left, left_key, right, right_key) in enumerate(pairs):
+                    style = {"cell_fill": u_grey} if i % 2 == 0 else {}
+                    device_rows.append([
+                        {"style": style, ".": [{".b": f"{left}:"}]},
+                        {"style": style, ".": sanitize_for_pdf(fields.get(left_key) or "-")},
+                        {"style": style, ".": [{".b": f"{right}:"}]},
+                        {"style": style, ".": sanitize_for_pdf(fields.get(right_key) or "-")},
+                    ])
+                tizen_id = fields.get("Tizen-ID")
+                device_rows.append([
+                    {".": [{".b": "Arch:"}]},
+                    {"colspan": 3, ".": sanitize_for_pdf(fields.get("Arch") or "-")}, None, None,
+                ])
+                device_rows.append([
+                    {".": [{".b": "Tizen-ID:"}]},
+                    {"colspan": 3, ".": f"{sanitize_for_pdf(tizen_id)} (Base64 encoded SHA-1)" if tizen_id else "-"},
+                    None, None,
+                ])
+                if fields.get("Device UUID"):
+                    device_rows.append([
+                        {".": [{".b": "Device UUID:"}]},
+                        {"colspan": 3, ".": fields["Device UUID"]}, None, None,
+                    ])
+                report_iccid, report_sim_op, report_imsi, report_number = (
+                    sanitize_for_pdf(fields.get(key) or "-") for key in ("ICCID", "PROV", "IMSI", "NMBR")
+                )
+            else:
+                report_iccid, report_sim_op, report_imsi, report_number = iccid, sim_op, imsi, phone_number
+
             document = {
                 "style": {"margin_bottom": 15, "text_align": "j", "page_size": "a4", "margin": [52, 70]},
                 "formats": {
@@ -3423,7 +3713,7 @@ class MyApp(ctk.CTk):
                             {
                                 "widths": [1.2, 2.5, 1.2, 3.1],
                                 "style": {"s": 10, "border_color": "lightgrey"},
-                                "table": [
+                                "table": device_rows if tizen else [
                                     [{".": [{".b": "Dev-Name:"}]}, {"colspan": 3, **dev_name_cell}, None, None],
                                     [{"style": {"border_color": "white", "cell_fill": u_grey}, ".": [{".b": "Model-Nr:"}]}, {"colspan": 3, "style": {"cell_fill": u_grey}, ".": [{".": full_name}]}, None, None],
                                     [{".": [{".b": "Product:"}]}, {"colspan": 3, ".": [{".": product}]}, None, None],
@@ -3446,8 +3736,8 @@ class MyApp(ctk.CTk):
                                 "widths": [1.5, 2.7, 1.5, 2.5],
                                 "style": {"s": 10, "border_color": "lightgrey"},
                                 "table": [
-                                    [{".": [{".b": "ICCID:"}]}, {".": [{".": iccid}]}, {".": [{".b": "Operator:"}]}, {".": [{".": sim_op}]}],
-                                    [{"style": {"cell_fill": u_grey}, ".": [{".b": "IMSI:"}]}, {"style": {"cell_fill": u_grey}, ".": [{".": imsi}]}, { "style": {"cell_fill": u_grey}, ".": [{".b": "Number:"}]}, {"style": {"cell_fill": u_grey}, ".": [{".": phone_number}]}],
+                                    [{".": [{".b": "ICCID:"}]}, {".": [{".": report_iccid}]}, {".": [{".b": "Operator:"}]}, {".": [{".": report_sim_op}]}],
+                                    [{"style": {"cell_fill": u_grey}, ".": [{".b": "IMSI:"}]}, {"style": {"cell_fill": u_grey}, ".": [{".": report_imsi}]}, { "style": {"cell_fill": u_grey}, ".": [{".b": "Number:"}]}, {"style": {"cell_fill": u_grey}, ".": [{".": report_number}]}],
                                     ]
                             },
                             {".": "",},
@@ -3463,10 +3753,10 @@ class MyApp(ctk.CTk):
                             },
 
                             {
-                                "widths": [3.9, 2.8, 2.5],
+                                "widths": app_widths,
                                 "style": {"s": 9, "border_color": "white", "margin_bottom": 2},
                                 "table": [
-                                    [{".": [{".b":"App"}]},{".": [{".b":"Version"}]},{".":[{".b":"Source"}]}]
+                                    [{".": [{".b": heading}]} for heading in app_headers]
                                 ]
                             },
 
@@ -3610,6 +3900,14 @@ def to_mb(text: str) -> float:
     else:
         return val
 
+def unauthorized_device_info(label, identifier):
+    return (f"Device is unauthorized ✗\n\n{label:13}\t{identifier}\n\n"
+            "   4E 4F 20 41 44 4D 49 54 54 41 4E \n"
+            "   43 45 20 45 58 43 45 50 54 20 4F \n"
+            "   4E 20 50 41 52 54 59 20 42 55 53 \n"
+            "   49 4E 45 53 53 2E")
+
+
 def get_client(host=default_host, port=default_port, check=False):
     errors = ["not found", "permission denied", "not allowed", "null", "unknown", "does not exist"]
     def smart_title(s: str) -> str:
@@ -3726,13 +4024,7 @@ def get_client(host=default_host, port=default_port, check=False):
                     "   63 61 6e 2e")
         elif state == "unauthorized":
             dev_state = "unauthorized ✗"
-            device_info = ("Device is " + dev_state + "\n\n" +
-                    '{:13}'.format("Serialnr: ") + "\t" + snr_id + "" +
-                    "\n\n" +
-                    "   4E 4F 20 41 44 4D 49 54 54 41 4E \n" +
-                    "   43 45 20 45 58 43 45 50 54 20 4F \n" +
-                    "   4E 20 50 41 52 54 59 20 42 55 53 \n" +
-                    "   49 4E 45 53 53 2E")
+            device_info = unauthorized_device_info("Serialnr:", snr_id)
         else:
             paired = True
             global whoami
@@ -5630,7 +5922,7 @@ def create_multi_file_case_backup(bu_files, type, method, bu_desc, case_begin, c
         }
     return case_backup
 
-def screenshot_case_json(filepath, sha256, case_path, case_begin, app_name=None, chat_name=None, direction=None):
+def screenshot_case_json(filepath, sha256, case_path, case_begin, app_name=None, chat_name=None, direction=None, shot_device=None):
     case_end = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     backup = create_case_backup(
         bu_fname=filepath, bu_ext=".png", bu_desc="ALEX Screenshot",
@@ -5641,7 +5933,7 @@ def screenshot_case_json(filepath, sha256, case_path, case_begin, app_name=None,
     if direction is not None:
         backup["Configuration"] = {"AppName": app_name, "ConversationPartner": chat_name,
                                    "CaptureDirection": direction}
-    call_case_json(case_device, backup, case_path)
+    call_case_json(case_device if shot_device is None else shot_device, backup, case_path)
 
 def call_case_json(case_device, case_backup, case_json_name, change=None):
     case_json = case_uco.backup_case_json(case_device, case_backup)
