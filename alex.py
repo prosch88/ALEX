@@ -36,6 +36,7 @@ import alex.exploits as exploits
 import alex.dirty_shell as dirty_shell
 import alex.shot_ut as shot_ut
 import alex.ab_decrypt as ab_decrypt
+from alex.wa_menu import WaMenu
 import alex.case_uco as case_uco
 import alex.acquisition_record as acquisition_record
 import alex.ctk_pie_chart as ctk_pie_chart
@@ -192,6 +193,7 @@ class MyApp(ctk.CTk):
         self.show_noadbserver()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
 
+        wa_menu = WaMenu(self, log, right_content)
         self.menu_registry = {
             "ReportMenu": self.show_report_menu,
             "AcqMenu": self.show_acquisition_menu,
@@ -228,6 +230,9 @@ class MyApp(ctk.CTk):
             "Physical": self.show_physical,
             "DataMenu": self.show_data_menu,
             "AbToPrfs": self.show_ab_to_prfs,
+            "WaMenu": wa_menu.show_wa_menu,
+            "WaFile": wa_menu.show_wa_file,
+            "WaBatch": wa_menu.show_wa_batch,
         }
 
 
@@ -784,10 +789,12 @@ class MyApp(ctk.CTk):
         self.skip.grid(row=0, column=0, columnspan=2, sticky="w")
         self.menu_buttons = [
             ctk.CTkButton(self.dynamic_frame, text="Reconstruct PRFS\nfrom AB", command=lambda: self.switch_menu("AbToPrfs"), width=200, height=70, font=self.stfont),
+            ctk.CTkButton(self.dynamic_frame, text="WhatsApp\nDecryption", command=lambda: self.switch_menu("WaMenu"), width=200, height=70, font=self.stfont),
             ctk.CTkButton(self.dynamic_frame, text="Switch to\nLive Operations", fg_color="#2E2E2E", text_color="#DCE4EE", command=self.show_noadbserver, width=200, height=70, font=self.stfont),
         ]
         self.menu_text = [
             "Decrypt an Android Backup (.ab) and restore\na PRFS-style filesystem into a ZIP.",
+            "Decrypt WhatsApp .crypt15 databases using the\n64-hex end-to-end backup key.",
             "Restart ALEX to work with a Device.",
         ]
         self.menu_textbox = []
@@ -3842,11 +3849,7 @@ def get_adb_version():
         adb_version = re.search(r"^Android Debug Bridge version\s+(\S+)", output, re.MULTILINE)
         if not adb_version:
             return "not found"
-        build_version = re.search(r"^Version\s+(\S+)", output, re.MULTILINE)
-        value = adb_version.group(1)
-        if build_version:
-            value += "\n" + '{:13}'.format(" ") + "\t" + build_version.group(1)
-        return value
+        return adb_version.group(1)
     except (OSError, subprocess.TimeoutExpired):
         return "not found"
 
@@ -6430,7 +6433,7 @@ selected_serial = None                                                          
 fixed_serial = serial_from_argv(sys.argv) or os.environ.get("ANDROID_SERIAL") or None                                   #device named at start: --serial / -s or ANDROID_SERIAL
 device_auto = None
 fb = fastboot.Fastboot()
-fb_found = "found" if fb.available else "not found"
+fb_found = (fb.version_string or "found") if fb.available else "not found"
 zytotal =0
 paired = False
 apps = []

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 
@@ -55,6 +56,7 @@ class Fastboot:
     """
 
     def __init__(self, executable: str | Path | None = None):
+        self.version_string = None
         if executable is None:
             self.executable = shutil.which("fastboot")
         else:
@@ -85,6 +87,8 @@ class Fastboot:
                 timeout=5,
             )
 
+            match = re.search(r"^fastboot version[ \t]+(\S+)", result.stdout + "\n" + result.stderr, re.MULTILINE)
+            self.version_string = match.group(1) if match else None
             return result.returncode == 0
 
         except (
