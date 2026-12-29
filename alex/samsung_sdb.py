@@ -279,6 +279,10 @@ printf '\nALEX_TAR_STATUS:%s\n' "$?"
 """
 
 
+class TarTransferTimeout(TimeoutError):
+    """The SDB TAR stream stopped delivering data."""
+
+
 def _stream_tar(entry, destination, remote, on_received, idle_timeout=45):
     command = ["sdb", "-s", entry.serial, "shell", remote]
     finished = threading.Event()
@@ -324,7 +328,7 @@ def _stream_tar(entry, destination, remote, on_received, idle_timeout=45):
                     process.kill()
                 watchdog.join()
         if stalled.is_set():
-            raise TimeoutError(f"No TAR data received for {idle_timeout} seconds.")
+            raise TarTransferTimeout(f"No TAR data received for {idle_timeout} seconds.")
         if process.returncode or remote_status is None:
             diagnostics.seek(0)
             details = diagnostics.read().decode("utf-8", errors="replace").strip()

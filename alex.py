@@ -2085,10 +2085,14 @@ class MyApp(ctk.CTk):
                         archive_path.unlink()
                         raise
                 log(f"Created Backup: {archive_path} SHA256={digest}")
+            except samsung_sdb.TarTransferTimeout as error:
+                log(f"SDB {title} failed: {error}")
+                updates.put(("done", "The extraction ended prematurely. The device stopped responding."))
             except Exception as error:
                 log(f"SDB {title} failed: {error}")
-            finally:
-                updates.put(("done", "Data extraction complete."))
+                updates.put(("done", f"Data extraction failed. {error}"))
+            else:
+                updates.put(("done", "Data extraction complete." + (limited if extension == ".zip" else "")))
 
         def show_updates():
             if not status.winfo_exists():
