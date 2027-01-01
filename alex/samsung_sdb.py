@@ -196,6 +196,58 @@ def case_device_info(entry, fields, identifier):
     return info
 
 
+def push_file(entry, source, target, progress=None, idle_timeout=45):
+    """Push one file, reporting integer percentages and timing out on SDB silence."""
+    command = ["sdb", "-s", entry.serial, "push", str(source), str(target)]
+    finished = threading.Event()
+    stalled = threading.Event()
+    output = bytearray()
+    last_percent = None
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, **_process_options(command)) as process:
+        last_data = time.monotonic()
+
+        def check_transfer():
+            while process.poll() is None:
+                remaining = idle_timeout - (time.monotonic() - last_data)
+                if remaining <= 0:
+                    stalled.set()
+                    process.kill()
+                    return
+                if finished.wait(remaining):
+                    return
+
+        watchdog = threading.Thread(target=check_transfer, daemon=True)
+        watchdog.start()
+        try:
+            # SDB redraws the same line with CR. Read available bytes immediately,
+            # even when the next line ending is still seconds away.
+            pending = b""
+            while chunk := process.stdout.read1(8192):
+                last_data = time.monotonic()
+                output.extend(chunk)
+                if progress is not None:
+                    lines = re.split(rb"[\r\n]", pending + chunk)
+                    pending = lines[-1]
+                    for line in lines:
+                        match = re.match(rb"pushed\s+.*?\t\s*(\d{1,3})%", line)
+                        if match and int(match[1]) != last_percent:
+                            last_percent = int(match[1])
+                            progress(last_percent)
+            process.wait()
+        finally:
+            finished.set()
+            if process.poll() is None:
+                process.kill()
+            watchdog.join()
+    if stalled.is_set():
+        raise TimeoutError(f"No SDB push output for {idle_timeout} seconds: {target}")
+    details = output.decode("utf-8", errors="replace").strip()
+    if process.returncode:
+        raise RuntimeError(details or f"SDB push failed: {target}")
+    return details
+
+
 def _regular_files(directory):
     for root, _, names in os.walk(directory, followlinks=False):
         for name in names:
