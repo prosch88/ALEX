@@ -416,6 +416,7 @@ def take_screenshot(entry, destination):
     destination = pathlib.Path(destination)
     if destination.exists():
         raise FileExistsError(f"Screenshot already exists: {destination.name}")
+    _run("-s", entry.serial, "shell", f"mkdir -p {SCREENSHOT_DIR}")
     before = _list_screenshots(entry)
     _run("-s", entry.serial, "shell", "input_generator_tool screen_capture")
 
